@@ -19,6 +19,9 @@ final class Event {
     /// Minutes before the show to send a reminder. 0 means none.
     var reminderMinutes: Int = 0
     @Attribute(.externalStorage) var ticketImage: Data?
+    /// Set when the show was imported from Ticketmaster Discover.
+    var ticketmasterID: String?
+    var externalURL: String?
     var createdAt: Date = Date.now
 
     var artist: Artist?

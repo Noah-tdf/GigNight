@@ -9,6 +9,10 @@ final class Artist {
     var colorHex: String = "FF4F2B"
     var notes: String = ""
     var createdAt: Date = Date.now
+    /// Album artwork downloaded from the iTunes Search API.
+    @Attribute(.externalStorage) var artworkData: Data?
+    /// True once a lookup finished (found or not), so we don't hit the API on every launch.
+    var artworkLookupDone: Bool = false
 
     @Relationship(deleteRule: .nullify, inverse: \Event.artist) var events: [Event] = []
 
