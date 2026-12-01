@@ -62,6 +62,7 @@ struct PosterArt: View {
 struct PosterHeader<Content: View>: View {
     let color: Color
     let seed: Int
+    var imageData: Data? = nil
     var height: CGFloat = 440
     @ViewBuilder var content: Content
 
@@ -69,7 +70,7 @@ struct PosterHeader<Content: View>: View {
         GeometryReader { geo in
             let pull = max(0, geo.frame(in: .scrollView).minY)
             ZStack(alignment: .bottomLeading) {
-                PosterArt(color: color, seed: seed)
+                ArtworkBackdrop(data: imageData, color: color, seed: seed)
                     .frame(width: geo.size.width, height: height)
                     .scaleEffect(1 + pull / height, anchor: .bottom)
 

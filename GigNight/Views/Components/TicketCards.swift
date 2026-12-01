@@ -39,7 +39,12 @@ struct TicketStubCard: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    if event.ticketImage != nil {
+                    if event.artworkData != nil {
+                        ArtworkBackdrop(data: event.artworkData, color: event.color, seed: event.seed, tint: 0)
+                            .frame(width: 40, height: 40)
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .saturation(event.isUpcoming ? 1 : 0.4)
+                    } else if event.ticketImage != nil {
                         Image(systemName: "ticket.fill")
                             .font(.system(size: 12, weight: .bold))
                             .opacity(0.35)
@@ -97,15 +102,26 @@ struct NextShowHero: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            PosterArt(color: event.color, seed: event.seed)
+            ArtworkBackdrop(data: event.artworkData, color: event.color, seed: event.seed)
 
-            LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(0.35), location: 0),
+                    .init(color: .clear, location: 0.3),
+                    .init(color: .black.opacity(0.8), location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     tag("NEXT UP")
                     Spacer()
-                    tag(event.countdownLabel)
+                    LiveCountdown(date: event.date)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(.black.opacity(0.45)))
                 }
 
                 Spacer()

@@ -5,74 +5,7 @@ import Charts
 struct StatsView: View {
     @Query(sort: \Event.date) private var events: [Event]
 
-    private var attended: [Event] { events.filter { $0.status == .attended } }
-    private var paid: [Event] { events.filter { $0.status != .interested } }
-    private var totalSpent: Double { paid.reduce(0) { $0 + $1.ticketPrice } }
-    private var artistsSeen: Int { Set(attended.compactMap { $0.artist?.id }).count }
-    private var venuesVisited: Int { Set(attended.compactMap { $0.venue?.id }).count }
-    private var firstYear: Int? { attended.first.map { Calendar.current.component(.year, from: $0.date) } }
-
-    private var averageRating: Double? {
-        let rated = attended.filter { $0.rating > 0 }
-        guard !rated.isEmpty else { return nil }
-        return Double(rated.map(\.rating).reduce(0, +)) / Double(rated.count)
-    }
-
-    struct YearStatus: Identifiable {
-        let year: Int
-        let status: EventStatus
-        let count: Int
-        var id: String { "\(year)-\(status.rawValue)" }
-    }
-
-    struct ArtistCount: Identifiable {
-        let id: UUID
-        let name: String
-        let colorHex: String
-        let count: Int
-    }
-
-    struct YearSpend: Identifiable {
-        let year: Int
-        let amount: Double
-        var id: Int { year }
-    }
-
-    private var perYear: [YearStatus] {
-        let cal = Calendar.current
-        var counts: [Int: [EventStatus: Int]] = [:]
-        for event in events {
-            counts[cal.component(.year, from: event.date), default: [:]][event.status, default: 0] += 1
-        }
-        return counts.keys.sorted().flatMap { year in
-            EventStatus.allCases.compactMap { status in
-                counts[year]?[status].map { YearStatus(year: year, status: status, count: $0) }
-            }
-        }
-    }
-
-    private var topArtists: [ArtistCount] {
-        let grouped = Dictionary(grouping: attended.compactMap(\.artist), by: \.id)
-        return grouped
-            .compactMap { id, list in
-                list.first.map { ArtistCount(id: id, name: $0.name, colorHex: $0.colorHex, count: list.count) }
-            }
-            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
-            .prefix(6)
-            .map { $0 }
-    }
-
-    private var spendByYear: [YearSpend] {
-        let cal = Calendar.current
-        let grouped = Dictionary(grouping: paid) { cal.component(.year, from: $0.date) }
-        return grouped
-            .map { YearSpend(year: $0.key, amount: $0.value.reduce(0) { $0 + $1.ticketPrice }) }
-            .sorted { $0.year < $1.year }
-    }
-
-    private var upcomingCommitted: Double {
-        events.filter { $0.isUpcoming && $0.status == .ticketsBought }.reduce(0) { $0 + $1.ticketPrice }
-    }
+    private var viewModel: StatsViewModel { StatsViewModel(events: events) }
 
     var body: some View {
         NavigationStack {
@@ -80,7 +13,8 @@ struct StatsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     header
 
-                    if events.isEmpty {
+                    let vm = viewModel
+                    if vm.isEmpty {
                         ContentUnavailableView(
                             "No stats yet",
                             systemImage: "chart.bar.xaxis",
@@ -88,17 +22,17 @@ struct StatsView: View {
                         )
                         .padding(.top, 60)
                     } else {
-                        heroTicket
+                        heroTicket(vm)
 
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                            StatBlock(label: "Artists seen", value: "\(artistsSeen)")
-                            StatBlock(label: "Venues", value: "\(venuesVisited)")
-                            StatBlock(label: "Spent on tickets", value: Money.compact(totalSpent))
-                            StatBlock(label: "Avg rating", value: averageRating.map { String(format: "%.1f ★", $0) } ?? "—")
+                            StatBlock(label: "Artists seen", value: "\(vm.artistsSeen)")
+                            StatBlock(label: "Venues", value: "\(vm.venuesVisited)")
+                            StatBlock(label: "Spent on tickets", value: Money.compact(vm.totalSpent))
+                            StatBlock(label: "Avg rating", value: vm.averageRatingText)
                         }
 
                         ChartCard(title: "Shows per year", caption: "Every saved show, by where it stands") {
-                            Chart(perYear) { item in
+                            Chart(vm.perYear) { item in
                                 BarMark(
                                     x: .value("Year", String(item.year)),
                                     y: .value("Shows", item.count)
@@ -125,9 +59,9 @@ struct StatsView: View {
                             .frame(height: 220)
                         }
 
-                        if !topArtists.isEmpty {
+                        if !vm.topArtists.isEmpty {
                             ChartCard(title: "Most-seen artists", caption: "Shows you actually went to") {
-                                Chart(topArtists) { artist in
+                                Chart(vm.topArtists) { artist in
                                     BarMark(
                                         x: .value("Shows", artist.count),
                                         y: .value("Artist", artist.name)
@@ -148,15 +82,13 @@ struct StatsView: View {
                                             .foregroundStyle(Theme.text)
                                     }
                                 }
-                                .frame(height: CGFloat(topArtists.count) * 42 + 8)
+                                .frame(height: CGFloat(vm.topArtists.count) * 42 + 8)
                             }
                         }
 
-                        if !spendByYear.isEmpty {
-                            ChartCard(title: "Money on tickets", caption: upcomingCommitted > 0
-                                      ? "\(Money.compact(upcomingCommitted)) already committed to upcoming shows"
-                                      : "Tickets bought and shows attended") {
-                                Chart(spendByYear) { item in
+                        if !vm.spendByYear.isEmpty {
+                            ChartCard(title: "Money on tickets", caption: vm.spendCaption) {
+                                Chart(vm.spendByYear) { item in
                                     BarMark(
                                         x: .value("Year", String(item.year)),
                                         y: .value("Spent", item.amount)
@@ -207,7 +139,7 @@ struct StatsView: View {
         .padding(.bottom, 4)
     }
 
-    private var heroTicket: some View {
+    private func heroTicket(_ vm: StatsViewModel) -> some View {
         let stub: CGFloat = 110
         return HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
@@ -215,12 +147,12 @@ struct StatsView: View {
                     .font(.mono(10, weight: .bold))
                     .tracking(2)
                     .opacity(0.6)
-                Text("\(attended.count)")
+                Text("\(vm.attended.count)")
                     .font(.poster(110))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .padding(.vertical, -10)
-                if let firstYear {
+                if let firstYear = vm.firstYear {
                     Text("Since \(String(firstYear))")
                         .font(.mono(12, weight: .semibold))
                         .opacity(0.6)
@@ -232,8 +164,8 @@ struct StatsView: View {
             .background(Theme.paper)
 
             VStack(spacing: 14) {
-                miniStat(value: events.filter { $0.isUpcoming && $0.status == .ticketsBought }.count, label: "BOOKED")
-                miniStat(value: events.filter { $0.isUpcoming && $0.status == .interested }.count, label: "WISHLIST")
+                miniStat(value: vm.bookedCount, label: "BOOKED")
+                miniStat(value: vm.wishlistCount, label: "WISHLIST")
             }
             .frame(width: stub)
             .frame(maxHeight: .infinity)

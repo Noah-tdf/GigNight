@@ -4,53 +4,8 @@ import SwiftData
 struct LineupView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Event.date) private var events: [Event]
-
-    @State private var scope: Scope = .upcoming
-    @State private var statusFilter: EventStatus?
-    @State private var showingEditor = false
-    @State private var editingEvent: Event?
+    @State private var viewModel = LineupViewModel()
     @Namespace private var scopeNamespace
-
-    enum Scope: String, CaseIterable {
-        case upcoming = "Upcoming"
-        case past = "Past"
-        case all = "All"
-    }
-
-    private var nextEvent: Event? {
-        events.first { $0.isUpcoming && $0.status != .attended }
-    }
-
-    private var filtered: [Event] {
-        var list: [Event]
-        switch scope {
-        case .upcoming: list = events.filter(\.isUpcoming)
-        case .past: list = Array(events.filter { !$0.isUpcoming }.reversed())
-        case .all: list = events
-        }
-        if let statusFilter {
-            list = list.filter { $0.status == statusFilter }
-        }
-        return list
-    }
-
-    private var grouped: [(month: Date, events: [Event])] {
-        let cal = Calendar.current
-        var result: [(month: Date, events: [Event])] = []
-        for event in filtered {
-            let month = cal.date(from: cal.dateComponents([.year, .month], from: event.date)) ?? event.date
-            if let last = result.last, last.month == month {
-                result[result.count - 1].events.append(event)
-            } else {
-                result.append((month, [event]))
-            }
-        }
-        return result
-    }
-
-    private var showsHero: Bool {
-        scope == .upcoming && statusFilter == nil && nextEvent != nil
-    }
 
     var body: some View {
         NavigationStack {
@@ -58,7 +13,7 @@ struct LineupView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     header
 
-                    if showsHero, let next = nextEvent {
+                    if viewModel.showsHero(in: events), let next = viewModel.nextEvent(in: events) {
                         NavigationLink(value: next) {
                             NextShowHero(event: next)
                         }
@@ -69,10 +24,11 @@ struct LineupView: View {
 
                     controls
 
-                    if filtered.isEmpty {
+                    let groups = viewModel.grouped(events)
+                    if groups.isEmpty {
                         emptyState
                     } else {
-                        ForEach(grouped, id: \.month) { group in
+                        ForEach(groups) { group in
                             monthHeader(group.month)
                             ForEach(group.events) { event in
                                 NavigationLink(value: event) {
@@ -93,17 +49,19 @@ struct LineupView: View {
             .statusBarFade()
             .toolbar(.hidden, for: .navigationBar)
             .gigDestinations()
-            .sheet(isPresented: $showingEditor) {
-                EventEditorView()
-            }
-            .sheet(item: $editingEvent) { event in
-                EventEditorView(event: event)
+            .sheet(item: $viewModel.sheet) { sheet in
+                switch sheet {
+                case .newEvent: EventEditorView()
+                case .smartAdd(let mode): SmartAddView(mode: mode)
+                case .settings: SettingsView()
+                case .edit(let event): EventEditorView(event: event)
+                }
             }
         }
     }
 
     private var header: some View {
-        HStack(alignment: .bottom) {
+        HStack(alignment: .bottom, spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
                     .font(.mono(11, weight: .semibold))
@@ -113,8 +71,26 @@ struct LineupView: View {
                     .font(.poster(48))
             }
             Spacer()
+
             Button {
-                showingEditor = true
+                viewModel.sheet = .settings
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(Theme.surface))
+            }
+            .buttonStyle(PressableStyle())
+            .padding(.bottom, 6)
+            .accessibilityLabel("Settings")
+
+            Menu {
+                Button("Add Show", systemImage: "square.and.pencil") { viewModel.sheet = .newEvent }
+                Section("AI powered") {
+                    Button("Scan Ticket or Poster", systemImage: "doc.viewfinder") { viewModel.sheet = .smartAdd(.scan) }
+                    Button("Describe a Show", systemImage: "text.bubble") { viewModel.sheet = .smartAdd(.describe) }
+                }
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 18, weight: .bold))
@@ -122,7 +98,6 @@ struct LineupView: View {
                     .frame(width: 46, height: 46)
                     .background(Circle().fill(Theme.stage))
             }
-            .buttonStyle(PressableStyle())
             .padding(.bottom, 6)
             .accessibilityLabel("Add show")
         }
@@ -134,17 +109,17 @@ struct LineupView: View {
     private var controls: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
-                ForEach(Scope.allCases, id: \.self) { item in
+                ForEach(LineupViewModel.Scope.allCases, id: \.self) { item in
                     Button {
-                        withAnimation(.snappy(duration: 0.3)) { scope = item }
+                        withAnimation(.snappy(duration: 0.3)) { viewModel.scope = item }
                     } label: {
                         Text(item.rawValue)
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(scope == item ? Theme.ink : Theme.textSecondary)
+                            .foregroundStyle(viewModel.scope == item ? Theme.ink : Theme.textSecondary)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 9)
                             .background {
-                                if scope == item {
+                                if viewModel.scope == item {
                                     Capsule()
                                         .fill(Theme.text)
                                         .matchedGeometryEffect(id: "scope", in: scopeNamespace)
@@ -160,7 +135,7 @@ struct LineupView: View {
             Spacer()
 
             Menu {
-                Picker("Status", selection: $statusFilter.animation(.snappy)) {
+                Picker("Status", selection: $viewModel.statusFilter.animation(.snappy)) {
                     Text("All statuses").tag(EventStatus?.none)
                     ForEach(EventStatus.allCases) { status in
                         Label(status.title, systemImage: status.symbol).tag(EventStatus?.some(status))
@@ -168,15 +143,15 @@ struct LineupView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    if let statusFilter {
-                        Circle().fill(statusFilter.color).frame(width: 7, height: 7)
-                        Text(statusFilter.short)
+                    if let filter = viewModel.statusFilter {
+                        Circle().fill(filter.color).frame(width: 7, height: 7)
+                        Text(filter.short)
                             .font(.system(size: 13, weight: .semibold))
                     }
                     Image(systemName: "line.3.horizontal.decrease")
                         .font(.system(size: 14, weight: .bold))
                 }
-                .foregroundStyle(statusFilter == nil ? Theme.textSecondary : Theme.text)
+                .foregroundStyle(viewModel.statusFilter == nil ? Theme.textSecondary : Theme.text)
                 .padding(.horizontal, 14)
                 .frame(height: 42)
                 .background(Capsule().fill(Theme.surface))
@@ -205,19 +180,16 @@ struct LineupView: View {
     private func menu(for event: Event) -> some View {
         Picker("Status", selection: Binding(
             get: { event.status },
-            set: { newValue in
-                event.status = newValue
-                Task { await ReminderService.sync(event) }
-            }
+            set: { viewModel.setStatus($0, for: event) }
         )) {
             ForEach(EventStatus.allCases) { status in
                 Label(status.title, systemImage: status.symbol).tag(status)
             }
         }
-        Button("Edit", systemImage: "pencil") { editingEvent = event }
+        Button("Edit", systemImage: "pencil") { viewModel.sheet = .edit(event) }
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive) {
-            withAnimation { EventActions.delete(event, in: context) }
+            withAnimation { viewModel.delete(event, in: context) }
         }
     }
 
@@ -228,22 +200,34 @@ struct LineupView: View {
                 .foregroundStyle(Theme.stage)
                 .frame(width: 76, height: 76)
                 .background(Circle().fill(Theme.stage.opacity(0.12)))
-            Text(scope == .past ? "No shows in the books yet" : "Nothing on the calendar")
+            Text(viewModel.scope == .past ? "No shows in the books yet" : "Nothing on the calendar")
                 .font(.poster(28))
                 .foregroundStyle(Theme.text)
-            Text("Save a show you're eyeing — you can track it from interested all the way to the encore.")
+            Text("Save a show you're eyeing — or scan a ticket and let AI fill it in.")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
-            Button {
-                showingEditor = true
-            } label: {
-                Text("Add a show")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
-                    .background(Capsule().fill(Theme.stage))
+            HStack(spacing: 10) {
+                Button {
+                    viewModel.sheet = .newEvent
+                } label: {
+                    Text("Add a show")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .background(Capsule().fill(Theme.stage))
+                }
+                Button {
+                    viewModel.sheet = .smartAdd(.scan)
+                } label: {
+                    Label("Scan", systemImage: "sparkles")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .background(Capsule().fill(Theme.surface))
+                }
             }
             .buttonStyle(PressableStyle())
             .padding(.top, 4)

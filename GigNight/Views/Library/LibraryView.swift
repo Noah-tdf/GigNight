@@ -2,48 +2,27 @@ import SwiftUI
 import SwiftData
 
 struct LibraryView: View {
-    enum Segment: String, CaseIterable, Identifiable {
-        case artists = "Artists"
-        case venues = "Venues"
-        var id: Self { self }
-    }
-
     @Environment(\.modelContext) private var context
     @Query(sort: \Artist.name) private var artists: [Artist]
     @Query(sort: \Venue.name) private var venues: [Venue]
-
-    @State private var segment: Segment = .artists
-    @State private var search = ""
-    @State private var showingNewArtist = false
-    @State private var showingVenueSearch = false
-
-    private var filteredArtists: [Artist] {
-        let query = search.trimmed
-        guard !query.isEmpty else { return artists }
-        return artists.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.genre.localizedCaseInsensitiveContains(query) }
-    }
-
-    private var filteredVenues: [Venue] {
-        let query = search.trimmed
-        guard !query.isEmpty else { return venues }
-        return venues.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.city.localizedCaseInsensitiveContains(query) }
-    }
+    @State private var viewModel = LibraryViewModel()
 
     var body: some View {
         NavigationStack {
             List {
-                Picker("Show", selection: $segment.animation(.snappy)) {
-                    ForEach(Segment.allCases) { Text($0.rawValue).tag($0) }
+                Picker("Show", selection: $viewModel.segment.animation(.snappy)) {
+                    ForEach(LibraryViewModel.Segment.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 12, trailing: 20))
 
-                switch segment {
+                switch viewModel.segment {
                 case .artists:
+                    let filteredArtists = viewModel.filteredArtists(artists)
                     if filteredArtists.isEmpty {
-                        emptyRow(icon: "music.mic", title: search.isEmpty ? "No artists yet" : "No matches",
+                        emptyRow(icon: "music.mic", title: viewModel.search.isEmpty ? "No artists yet" : "No matches",
                                  message: "Artists you add show up here with every show you've saved.")
                     }
                     ForEach(filteredArtists) { artist in
@@ -53,12 +32,13 @@ struct LibraryView: View {
                     }
                     .onDelete { offsets in
                         let doomed = offsets.map { filteredArtists[$0] }
-                        withAnimation { doomed.forEach(context.delete) }
+                        withAnimation { viewModel.delete(doomed, in: context) }
                     }
 
                 case .venues:
+                    let filteredVenues = viewModel.filteredVenues(venues)
                     if filteredVenues.isEmpty {
-                        emptyRow(icon: "building.columns", title: search.isEmpty ? "No venues yet" : "No matches",
+                        emptyRow(icon: "building.columns", title: viewModel.search.isEmpty ? "No venues yet" : "No matches",
                                  message: "Search Apple Maps for a venue to pin it on your map.")
                     }
                     ForEach(filteredVenues) { venue in
@@ -68,7 +48,7 @@ struct LibraryView: View {
                     }
                     .onDelete { offsets in
                         let doomed = offsets.map { filteredVenues[$0] }
-                        withAnimation { doomed.forEach(context.delete) }
+                        withAnimation { viewModel.delete(doomed, in: context) }
                     }
                 }
             }
@@ -76,12 +56,12 @@ struct LibraryView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.ink.ignoresSafeArea())
             .navigationTitle("Library")
-            .searchable(text: $search, prompt: segment == .artists ? "Search artists or genres" : "Search venues or cities")
+            .searchable(text: $viewModel.search, prompt: viewModel.searchPrompt)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("New Artist", systemImage: "music.mic") { showingNewArtist = true }
-                        Button("Add Venue", systemImage: "mappin.and.ellipse") { showingVenueSearch = true }
+                        Button("New Artist", systemImage: "music.mic") { viewModel.showingNewArtist = true }
+                        Button("Add Venue", systemImage: "mappin.and.ellipse") { viewModel.showingVenueSearch = true }
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .bold))
@@ -89,10 +69,10 @@ struct LibraryView: View {
                 }
             }
             .gigDestinations()
-            .sheet(isPresented: $showingNewArtist) {
+            .sheet(isPresented: $viewModel.showingNewArtist) {
                 ArtistEditorView(artist: nil)
             }
-            .sheet(isPresented: $showingVenueSearch) {
+            .sheet(isPresented: $viewModel.showingVenueSearch) {
                 VenueSearchSheet()
             }
         }
@@ -128,6 +108,9 @@ struct ArtistRow: View {
                 Text(artist.initials)
                     .font(.poster(22))
                     .foregroundStyle(Theme.paperInk)
+                if artist.artworkData != nil {
+                    ArtworkBackdrop(data: artist.artworkData, color: artist.color, seed: artist.seed, tint: 0)
+                }
             }
             .frame(width: 54, height: 54)
             .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))

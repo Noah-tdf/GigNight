@@ -6,10 +6,7 @@ import PhotosUI
 struct MemoriesSection: View {
     @Environment(\.modelContext) private var context
     @Bindable var event: Event
-    var onOpenImage: (UIImage) -> Void
-
-    @State private var pickerItems: [PhotosPickerItem] = []
-    @State private var isImporting = false
+    @Bindable var viewModel: EventDetailViewModel
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
@@ -37,12 +34,12 @@ struct MemoriesSection: View {
             .animation(.snappy, value: event.rating)
 
             LazyVGrid(columns: columns, spacing: 6) {
-                PhotosPicker(selection: $pickerItems, maxSelectionCount: 12, matching: .images) {
+                PhotosPicker(selection: $viewModel.memoryPickerItems, maxSelectionCount: 12, matching: .images) {
                     Color.clear
                         .aspectRatio(1, contentMode: .fit)
                         .overlay {
                             VStack(spacing: 6) {
-                                if isImporting {
+                                if viewModel.isImportingPhotos {
                                     ProgressView()
                                 } else {
                                     Image(systemName: "camera.fill")
@@ -68,20 +65,18 @@ struct MemoriesSection: View {
                         .overlay { DataThumbnail(data: photo.data) }
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .onTapGesture {
-                            if let image = UIImage(data: photo.data) { onOpenImage(image) }
-                        }
+                        .onTapGesture { viewModel.openPhoto(photo.data) }
                         .contextMenu {
                             Button("Delete Photo", systemImage: "trash", role: .destructive) {
-                                withAnimation { context.delete(photo) }
+                                withAnimation { viewModel.deletePhoto(photo, context: context) }
                             }
                         }
                 }
             }
         }
-        .onChange(of: pickerItems) { _, items in
+        .onChange(of: viewModel.memoryPickerItems) { _, items in
             guard !items.isEmpty else { return }
-            Task { await importPhotos(items) }
+            Task { await viewModel.importMemories(into: event, context: context) }
         }
     }
 
@@ -94,19 +89,5 @@ struct MemoriesSection: View {
         case 5: "All-timer"
         default: "How was it?"
         }
-    }
-
-    private func importPhotos(_ items: [PhotosPickerItem]) async {
-        isImporting = true
-        for item in items {
-            guard let data = try? await item.loadTransferable(type: Data.self),
-                  let jpeg = ImageTools.compressedJPEG(from: data) else { continue }
-            let photo = EventPhoto(data: jpeg)
-            context.insert(photo)
-            withAnimation { photo.event = event }
-        }
-        try? context.save()
-        pickerItems = []
-        isImporting = false
     }
 }

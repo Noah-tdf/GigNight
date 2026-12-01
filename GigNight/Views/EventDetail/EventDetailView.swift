@@ -7,17 +7,12 @@ struct EventDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Bindable var event: Event
-
-    @State private var showingEditor = false
-    @State private var showingCalendar = false
-    @State private var confirmingDelete = false
-    @State private var ticketPickerItem: PhotosPickerItem?
-    @State private var viewer: ViewerImage?
+    @State private var viewModel = EventDetailViewModel()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PosterHeader(color: event.color, seed: event.seed, height: 470) {
+                PosterHeader(color: event.color, seed: event.seed, imageData: event.artworkData, height: 480) {
                     headerContent
                 }
 
@@ -27,13 +22,23 @@ struct EventDetailView: View {
 
                     TicketDetailsStub(event: event)
 
+                    if let forecast = viewModel.forecast {
+                        ForecastCard(forecast: forecast, date: event.date)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
+
                     lineupSection
+
+                    if let artist = event.artist, event.isUpcoming {
+                        PreshowPlaylistSection(artistName: artist.name, tint: event.color)
+                    }
+
                     crewSection
                     ticketSection
                     planSection
 
                     if event.status == .attended || !event.isUpcoming {
-                        MemoriesSection(event: event) { viewer = ViewerImage(image: $0) }
+                        MemoriesSection(event: event, viewModel: viewModel)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -50,13 +55,14 @@ struct EventDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Edit Show", systemImage: "pencil") { showingEditor = true }
-                    Button("Add to Calendar", systemImage: "calendar.badge.plus") { showingCalendar = true }
+                    Button("Edit Show", systemImage: "pencil") { viewModel.showingEditor = true }
+                    Button("Share Ticket", systemImage: "square.and.arrow.up") { viewModel.showingShare = true }
+                    Button("Add to Calendar", systemImage: "calendar.badge.plus") { viewModel.showingCalendar = true }
                     if let url = event.venue?.mapsURL {
                         Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") { openURL(url) }
                     }
                     Divider()
-                    Button("Delete Show", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    Button("Delete Show", systemImage: "trash", role: .destructive) { viewModel.confirmingDelete = true }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 16, weight: .bold))
@@ -64,33 +70,30 @@ struct EventDetailView: View {
             }
         }
         .animation(.snappy, value: event.status)
-        .onChange(of: event.statusRaw) { _, _ in
-            Task { await ReminderService.sync(event) }
+        .animation(.snappy, value: viewModel.forecast)
+        .task(id: event.venue?.id) { await viewModel.loadForecast(for: event) }
+        .onChange(of: event.statusRaw) { _, _ in viewModel.syncReminder(for: event) }
+        .onChange(of: event.reminderMinutes) { _, _ in viewModel.syncReminder(for: event) }
+        .onChange(of: viewModel.ticketPickerItem) { _, _ in
+            Task { await viewModel.attachTicket(to: event) }
         }
-        .onChange(of: event.reminderMinutes) { _, _ in
-            Task { await ReminderService.sync(event) }
-        }
-        .onChange(of: ticketPickerItem) { _, item in
-            guard let item else { return }
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    withAnimation { event.ticketImage = ImageTools.compressedJPEG(from: data) }
-                }
-                ticketPickerItem = nil
-            }
-        }
-        .sheet(isPresented: $showingEditor) {
+        .sheet(isPresented: $viewModel.showingEditor) {
             EventEditorView(event: event)
         }
-        .sheet(isPresented: $showingCalendar) {
-            CalendarEventSheet(event: event) { showingCalendar = false }
+        .sheet(isPresented: $viewModel.showingShare) {
+            ShareTicketSheet(event: event)
+        }
+        .sheet(isPresented: $viewModel.showingCalendar) {
+            CalendarEventSheet(event: event) { viewModel.showingCalendar = false }
                 .ignoresSafeArea()
         }
-        .fullScreenCover(item: $viewer) { item in
+        .fullScreenCover(item: $viewModel.viewer) { item in
             PhotoViewer(image: item.image)
         }
-        .confirmationDialog("Delete this show?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete Show", role: .destructive, action: delete)
+        .confirmationDialog("Delete this show?", isPresented: $viewModel.confirmingDelete, titleVisibility: .visible) {
+            Button("Delete Show", role: .destructive) {
+                viewModel.delete(event, context: context, dismiss: dismiss)
+            }
         } message: {
             Text("Its ticket, photos and notes will be removed too.")
         }
@@ -100,17 +103,24 @@ struct EventDetailView: View {
 
     private var headerContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(event.countdownLabel)
-                .font(.mono(11, weight: .bold))
-                .tracking(1.8)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(.black.opacity(0.4)))
+            Group {
+                if event.isUpcoming, event.daysAway <= 60 {
+                    LiveCountdown(date: event.date)
+                } else {
+                    Text(event.countdownLabel)
+                        .font(.mono(11, weight: .bold))
+                        .tracking(1.8)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(.black.opacity(0.45)))
 
             Text(event.displayName.uppercased())
                 .font(.poster(80))
                 .lineLimit(2)
                 .minimumScaleFactor(0.4)
+                .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
 
             if let subtitle = event.subtitle {
                 Text(subtitle)
@@ -173,7 +183,7 @@ struct EventDetailView: View {
             SectionLabel("The crew")
             if event.companions.isEmpty {
                 Button {
-                    showingEditor = true
+                    viewModel.showingEditor = true
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "person.badge.plus")
@@ -215,12 +225,10 @@ struct EventDetailView: View {
                     .frame(height: 210)
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .onTapGesture {
-                        if let image = UIImage(data: data) { viewer = ViewerImage(image: image) }
-                    }
+                    .onTapGesture { viewModel.openPhoto(data) }
                     .overlay(alignment: .topTrailing) {
                         Menu {
-                            PhotosPicker(selection: $ticketPickerItem, matching: .images) {
+                            PhotosPicker(selection: $viewModel.ticketPickerItem, matching: .images) {
                                 Label("Replace", systemImage: "photo")
                             }
                             Button("Remove", systemImage: "trash", role: .destructive) {
@@ -236,7 +244,7 @@ struct EventDetailView: View {
                         .padding(12)
                     }
             } else {
-                PhotosPicker(selection: $ticketPickerItem, matching: .images) {
+                PhotosPicker(selection: $viewModel.ticketPickerItem, matching: .images) {
                     HStack(spacing: 14) {
                         Image(systemName: "ticket")
                             .font(.system(size: 20, weight: .semibold))
@@ -288,23 +296,42 @@ struct EventDetailView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    Divider().overlay(Theme.line).padding(.leading, 64)
+                    divider
                 }
 
                 Button {
-                    showingCalendar = true
+                    viewModel.showingCalendar = true
                 } label: {
                     InfoRow(icon: "calendar.badge.plus", tint: Theme.sky, title: "Add to Calendar")
                 }
                 .buttonStyle(.plain)
 
+                divider
+                Button {
+                    viewModel.showingShare = true
+                } label: {
+                    InfoRow(icon: "square.and.arrow.up.fill", tint: Color(hex: "E86AA6"), title: "Share Ticket",
+                            subtitle: "A story-ready image of your ticket")
+                }
+                .buttonStyle(.plain)
+
                 if let url = event.venue?.mapsURL {
-                    Divider().overlay(Theme.line).padding(.leading, 64)
+                    divider
                     Button {
                         openURL(url)
                     } label: {
                         InfoRow(icon: "arrow.triangle.turn.up.right.diamond.fill", tint: Theme.sage,
                                 title: "Directions", value: event.venue?.name)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if let link = event.externalURL.flatMap(URL.init(string:)) {
+                    divider
+                    Button {
+                        openURL(link)
+                    } label: {
+                        InfoRow(icon: "safari.fill", tint: Color(hex: "3FA7FF"), title: "View on Ticketmaster")
                     }
                     .buttonStyle(.plain)
                 }
@@ -314,11 +341,7 @@ struct EventDetailView: View {
         }
     }
 
-    private func delete() {
-        let target = event
-        dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            EventActions.delete(target, in: context)
-        }
+    private var divider: some View {
+        Divider().overlay(Theme.line).padding(.leading, 64)
     }
 }

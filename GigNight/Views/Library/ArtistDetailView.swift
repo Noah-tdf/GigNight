@@ -9,7 +9,7 @@ struct ArtistDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PosterHeader(color: artist.color, seed: artist.seed, height: 380) {
+                PosterHeader(color: artist.color, seed: artist.seed, imageData: artist.artworkData, height: 400) {
                     VStack(alignment: .leading, spacing: 6) {
                         if !artist.genre.isEmpty {
                             Text(artist.genre.uppercased())
@@ -31,6 +31,8 @@ struct ArtistDetailView: View {
                         StatBlock(label: "Upcoming", value: "\(artist.upcomingEvents.count)")
                         StatBlock(label: "Avg rating", value: artist.averageRating.map { String(format: "%.1f", $0) } ?? "—")
                     }
+
+                    PreshowPlaylistSection(artistName: artist.name, title: "Top songs", tint: artist.color)
 
                     EventList(title: "Upcoming", events: artist.upcomingEvents,
                               emptyMessage: "No upcoming shows saved.") {
@@ -69,6 +71,7 @@ struct ArtistDetailView: View {
         .sheet(isPresented: $showingEditor) {
             ArtistEditorView(artist: artist)
         }
+        .task { await ArtworkService.shared.ensureArtwork(for: artist) }
         .sheet(isPresented: $showingNewEvent) {
             EventEditorView(artist: artist)
         }

@@ -4,31 +4,25 @@ import MapKit
 
 struct VenueMapView: View {
     @Query(sort: \Venue.name) private var venues: [Venue]
-    @State private var position: MapCameraPosition = .automatic
-    @State private var selectedID: UUID?
+    @State private var viewModel = VenueMapViewModel()
 
-    private var mapped: [Venue] { venues.filter { $0.coordinate != nil } }
-    private var selected: Venue? { mapped.first { $0.id == selectedID } }
-    private var totalShows: Int { mapped.reduce(0) { $0 + $1.events.count } }
+    private var mapped: [Venue] { viewModel.mapped(venues) }
 
     var body: some View {
         NavigationStack {
-            Map(position: $position, selection: $selectedID) {
+            Map(position: $viewModel.position, selection: $viewModel.selectedID) {
                 ForEach(mapped) { venue in
                     if let coordinate = venue.coordinate {
                         Annotation(venue.name, coordinate: coordinate, anchor: .bottom) {
-                            VenuePin(count: venue.events.count, isSelected: venue.id == selectedID)
+                            VenuePin(count: venue.events.count, isSelected: venue.id == viewModel.selectedID)
                         }
                         .annotationTitles(.hidden)
                         .tag(venue.id)
                     }
                 }
             }
-            .onChange(of: selectedID) { _, id in
-                guard let venue = mapped.first(where: { $0.id == id }), let coordinate = venue.coordinate else { return }
-                withAnimation(.snappy) {
-                    position = .camera(MapCamera(centerCoordinate: coordinate, distance: 3500, pitch: 45))
-                }
+            .onChange(of: viewModel.selectedID) { _, _ in
+                withAnimation(.snappy) { viewModel.focusSelection(in: mapped) }
             }
             .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll))
             .mapControls {
@@ -47,9 +41,9 @@ struct VenueMapView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if let selected {
+                if let selected = viewModel.selected(in: mapped) {
                     VenueCard(venue: selected) {
-                        withAnimation(.snappy) { selectedID = nil }
+                        withAnimation(.snappy) { viewModel.selectedID = nil }
                     }
                     .id(selected.id)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -67,16 +61,13 @@ struct VenueMapView: View {
                     .font(.mono(10, weight: .bold))
                     .tracking(1.8)
                     .foregroundStyle(Theme.textTertiary)
-                Text("\(mapped.count) places · \(totalShows) shows")
+                Text("\(mapped.count) places · \(viewModel.totalShows(venues)) shows")
                     .font(.poster(20, weight: .heavy))
                     .foregroundStyle(Theme.text)
             }
-            if selectedID != nil {
+            if viewModel.selectedID != nil {
                 Button {
-                    withAnimation(.snappy) {
-                        selectedID = nil
-                        position = .automatic
-                    }
+                    withAnimation(.snappy) { viewModel.reset() }
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 13, weight: .bold))

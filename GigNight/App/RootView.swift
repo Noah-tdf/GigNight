@@ -7,7 +7,7 @@ struct RootView: View {
     @State private var tab: AppTab = .lineup
 
     enum AppTab: Hashable {
-        case lineup, map, stats, library
+        case lineup, discover, map, stats, library
     }
 
     init() {
@@ -26,6 +26,10 @@ struct RootView: View {
                 .tabItem { Label("Lineup", systemImage: "ticket") }
                 .tag(AppTab.lineup)
 
+            DiscoverView()
+                .tabItem { Label("Discover", systemImage: "sparkle.magnifyingglass") }
+                .tag(AppTab.discover)
+
             VenueMapView()
                 .tabItem { Label("Map", systemImage: "map") }
                 .tag(AppTab.map)
@@ -39,10 +43,13 @@ struct RootView: View {
                 .tag(AppTab.library)
         }
         .task {
-            guard !hasSeeded else { return }
-            hasSeeded = true
-            let count = (try? context.fetchCount(FetchDescriptor<Event>())) ?? 0
-            if count == 0 { SampleData.seed(into: context) }
+            if !hasSeeded {
+                hasSeeded = true
+                let count = (try? context.fetchCount(FetchDescriptor<Event>())) ?? 0
+                if count == 0 { SampleData.seed(into: context) }
+            }
+            // Fetch album artwork for any artist that doesn't have it yet.
+            await ArtworkService.shared.syncMissing(in: context)
         }
     }
 }
