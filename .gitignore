@@ -3,3 +3,8 @@ xcuserdata/
 DerivedData/
 build/
 *.xcuserstate
+
+# Secrets — never commit API keys
+Secrets.plist
+Secrets.xcconfig
+*.env
