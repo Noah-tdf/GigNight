@@ -35,7 +35,9 @@ enum KeychainStore {
 }
 
 enum AppSettings {
-    static let defaultGeminiModel = "gemini-2.5-flash"
+    static let defaultGeminiModel = "gemini-3.5-flash-lite"
+    /// Models Google has retired for new keys; a saved value from this list falls back to the default.
+    private static let retiredGeminiModels: Set<String> = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
 
     static var geminiKey: String? {
         get { KeychainStore.string(for: "gemini").nonEmpty }
@@ -48,7 +50,11 @@ enum AppSettings {
     }
 
     static var geminiModel: String {
-        get { UserDefaults.standard.string(forKey: "geminiModel").nonEmpty ?? defaultGeminiModel }
+        get {
+            guard let saved = UserDefaults.standard.string(forKey: "geminiModel").nonEmpty,
+                  !retiredGeminiModels.contains(saved) else { return defaultGeminiModel }
+            return saved
+        }
         set { UserDefaults.standard.set(newValue.trimmed, forKey: "geminiModel") }
     }
 

@@ -109,7 +109,7 @@ iTunes, Open-Meteo and MapKit work out of the box. Two features need a **free** 
 2. Click **Create API key** (free tier — **do not enable billing**).
 3. In GigNight tap the **⚙︎ gear** on the Lineup screen → paste the key under **AI · Google Gemini**.
 4. Tap **Test Connection** → *Connected*.
-5. Default model: `gemini-2.5-flash` (editable in Settings if Google renames models).
+5. Default model: `gemini-3.5-flash-lite` (editable in Settings if Google renames models).
 
 ### Ticketmaster (Discover)
 
