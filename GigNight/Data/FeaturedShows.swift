@@ -13,7 +13,7 @@ enum FeaturedShows {
     private static let bellCentre = Spot(name: "Bell Centre", address: "1909 Av. des Canadiens-de-Montréal", latitude: 45.4961, longitude: -73.5693)
     private static let mtelus = Spot(name: "MTELUS", address: "59 Rue Sainte-Catherine E", latitude: 45.5101, longitude: -73.5631)
     private static let olympia = Spot(name: "L'Olympia", address: "1004 Rue Sainte-Catherine E", latitude: 45.5163, longitude: -73.5576)
-    private static let placeBell = Spot(name: "Place Bell", address: "1950 Rue Claude-Gagné, Laval", latitude: 45.5566, longitude: -73.7215)
+    private static let placeBell = Spot(name: "Place Bell", address: "1950 Rue Claude-Gagné", latitude: 45.5566, longitude: -73.7215)
     private static let corona = Spot(name: "Théâtre Beanfield", address: "2490 Rue Notre-Dame O", latitude: 45.4836, longitude: -73.5786)
     private static let clubSoda = Spot(name: "Club Soda", address: "1225 Boul. Saint-Laurent", latitude: 45.5100, longitude: -73.5626)
     private static let wilfrid = Spot(name: "Salle Wilfrid-Pelletier", address: "175 Rue Sainte-Catherine O", latitude: 45.5081, longitude: -73.5667)
@@ -49,7 +49,7 @@ enum FeaturedShows {
                 date: date,
                 hasTime: true,
                 venueName: spot.name,
-                city: spot.address.hasSuffix("Laval") ? "Laval" : "Montréal",
+                city: spot.name == "Place Bell" ? "Laval" : "Montréal",
                 address: spot.address,
                 latitude: spot.latitude,
                 longitude: spot.longitude,

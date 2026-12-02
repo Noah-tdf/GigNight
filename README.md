@@ -134,6 +134,7 @@ Without a key, Discover shows a built-in list of featured Montréal shows (`Data
 |---|---|---|---|
 | <img src="docs/screenshots/06-share-ticket.png" width="180"> | <img src="docs/screenshots/07-stats.png" width="180"> | <img src="docs/screenshots/08-map.png" width="180"> | <img src="docs/screenshots/09-library.png" width="180"> |
 
-## Presentation
+## Presentation & demo video
 
-The project pitch is in [`docs/GigNight-Pitch.pptx`](docs/GigNight-Pitch.pptx).
+- Project pitch: [`docs/GigNight-Pitch.pptx`](docs/GigNight-Pitch.pptx)
+- Demo video (1:44): [`docs/GigNight-Demo.mp4`](docs/GigNight-Demo.mp4)

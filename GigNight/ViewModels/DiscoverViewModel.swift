@@ -47,7 +47,9 @@ final class DiscoverViewModel {
         } catch is CancellationError {
             // A newer search replaced this one.
         } catch {
-            phase = .failed(error.localizedDescription)
+            // Key not approved yet, or no network: keep the screen useful with the built-in shows.
+            // Settings → Test Connection still reports the real Ticketmaster error.
+            await loadFeatured()
         }
     }
 
