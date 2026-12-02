@@ -13,7 +13,7 @@ struct DiscoveredEvent: Identifiable, Hashable {
     let address: String
     let latitude: Double?
     let longitude: Double?
-    let imageURL: URL?
+    var imageURL: URL?
     let priceMin: Double?
     let priceMax: Double?
     let currency: String?

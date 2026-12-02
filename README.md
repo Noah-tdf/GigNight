@@ -117,6 +117,8 @@ iTunes, Open-Meteo and MapKit work out of the box. Two features need a **free** 
 2. Copy the **Consumer Key**.
 3. In GigNight → Settings → paste it under **Discover · Ticketmaster**, set your home city, and tap **Test Connection**.
 
+Without a key, Discover shows a built-in list of featured Montréal shows (`Data/FeaturedShows.swift`) with real album art from iTunes, so the screen always works.
+
 ### Key security
 
 - Keys are saved in the **iOS Keychain** (`Services/AppSettings.swift`) on the device only.

@@ -23,6 +23,8 @@ final class DiscoverViewModel {
     var selected: DiscoveredEvent?
     var showingSettings = false
     private(set) var lastAddedName: String?
+    /// True while showing the built-in featured shows (no Ticketmaster key yet).
+    private(set) var isFeatured = false
 
     @ObservationIgnored private var page = 0
 
@@ -31,9 +33,10 @@ final class DiscoverViewModel {
     @MainActor
     func search() async {
         guard let service = try? AppSettings.ticketmaster() else {
-            phase = .missingKey
+            await loadFeatured()
             return
         }
+        isFeatured = false
         phase = .loading
         page = 0
         do {
@@ -59,6 +62,37 @@ final class DiscoverViewModel {
         let known = Set(events.map(\.id))
         events += result.events.filter { !known.contains($0.id) }
         hasMore = result.hasMore
+    }
+
+    /// Built-in Montréal shows, filtered by the keyword, with real album art from iTunes.
+    @MainActor
+    private func loadFeatured() async {
+        isFeatured = true
+        hasMore = false
+        let query = keyword.trimmed.lowercased()
+        var shows = FeaturedShows.events(city: city)
+        if !query.isEmpty {
+            shows = shows.filter {
+                [$0.artistName ?? "", $0.name, $0.genre ?? "", $0.venueName]
+                    .contains { $0.lowercased().contains(query) }
+            }
+        }
+        events = shows
+        phase = shows.isEmpty ? .empty : .loaded
+
+        let itunes = ITunesService()
+        await withTaskGroup(of: (String, URL?).self) { group in
+            for show in shows {
+                group.addTask {
+                    let track = try? await itunes.songs(by: show.artistName ?? show.name).first
+                    return (show.id, track?.artworkURL(size: 1000))
+                }
+            }
+            for await (id, url) in group {
+                guard let url, let index = events.firstIndex(where: { $0.id == id }) else { continue }
+                events[index].imageURL = url
+            }
+        }
     }
 
     func isSaved(_ event: DiscoveredEvent, savedIDs: Set<String>) -> Bool {

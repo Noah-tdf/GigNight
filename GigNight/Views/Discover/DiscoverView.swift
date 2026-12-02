@@ -120,11 +120,24 @@ struct DiscoverView: View {
             if viewModel.isLoadingMore {
                 ProgressView().frame(maxWidth: .infinity).padding()
             }
-            Text("Concert data from Ticketmaster")
-                .font(.mono(10, weight: .semibold))
-                .foregroundStyle(Theme.textTertiary)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
+            if viewModel.isFeatured {
+                Button {
+                    viewModel.showingSettings = true
+                } label: {
+                    Text("Connect Ticketmaster in Settings for more shows")
+                        .font(.mono(10, weight: .semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("Concert data from Ticketmaster")
+                    .font(.mono(10, weight: .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+            }
         }
     }
 
@@ -313,7 +326,7 @@ struct DiscoverDetailSheet: View {
                         if let price = event.priceLabel {
                             Divider().overlay(Theme.line).padding(.leading, 64)
                             InfoRow(icon: "dollarsign.circle.fill", tint: Theme.sage, title: price,
-                                    subtitle: "Ticketmaster price range", showsChevron: false)
+                                    subtitle: event.url == nil ? "Price range" : "Ticketmaster price range", showsChevron: false)
                         }
                     }
                     .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.surface))
